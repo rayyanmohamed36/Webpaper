@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Webpaper Interactive Wallpaper</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      background: radial-gradient(circle at 50% 50%, rgba(15, 23, 42, 0.75) 0%, rgba(3, 7, 18, 0.95) 100%);
+    }
+    #status-overlay {
+      position: absolute;
+      top: 16px;
+      left: 20px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.4);
+      letter-spacing: 0.5px;
+      pointer-events: none;
+      transition: opacity 0.5s ease;
+      opacity: 0.8;
+    }
+  </style>
+</head>
+<body>
+  <div id="status-overlay">Webpaper • 60 FPS Canvas Engine</div>
+  <canvas id="wallpaper-canvas"></canvas>
+
+  <script>
+    (function () {
+      const canvas = document.getElementById('wallpaper-canvas');
+      const ctx = canvas.getContext('2d', { alpha: true });
+      const overlay = document.getElementById('status-overlay');
+
+      let width = 0;
+      let height = 0;
+      let dpr = window.devicePixelRatio || 1;
+
+      let isPaused = false;
+      let animationFrameId = null;
+
+      // Mouse tracking state
+      const mouse = {
+        x: -1000,
+        y: -1000,
+        targetX: -1000,
+        targetY: -1000,
+        radius: 180,
+        isPressed: false,
+        isActive: false
+      };
+
+      // Fade out overlay after 4 seconds
+      setTimeout(() => {
+        if (overlay) overlay.style.opacity = '0';
+      }, 4000);
+
+      // Resize handling with HiDPI support
+      function resize() {
+        dpr = window.devicePixelRatio || 1;
+        width = window.innerWidth;
+        height = window.innerHeight;
+
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.scale(dpr, dpr);
+
+        initParticles();
+      }
+
+      // Particle System
+      const particles = [];
+      const PARTICLE_COUNT = 90;
+      const MAX_DISTANCE = 140;
+
+      const PALETTES = [
+        { r: 99,  g: 102, b: 241 }, // Indigo
+        { r: 168, g: 85,  b: 247 }, // Purple
+        { r: 236, g: 72,  b: 153 }, // Pink
+        { r: 59,  g: 130, b: 246 }, // Blue
+        { r: 20,  g: 184, b: 166 }  // Teal
+      ];
+
+      class Particle {
+        constructor() {
+          this.reset(true);
+        }
+
+        reset(initial = false) {
+          this.x = initial ? Math.random() * width : (Math.random() > 0.5 ? 0 : width);
+          this.y = initial ? Math.random() * height : Math.random() * height;
+          this.vx = (Math.random() - 0.5) * 0.8;
+          this.vy = (Math.random() - 0.5) * 0.8;
+          this.radius = Math.random() * 2.2 + 1.2;
+          this.baseRadius = this.radius;
+          this.color = PALETTES[Math.floor(Math.random() * PALETTES.length)];
+          this.alpha = Math.random() * 0.5 + 0.3;
+          this.pulse = Math.random() * Math.PI * 2;
+          this.pulseSpeed = 0.02 + Math.random() * 0.02;
+        }
+
+        update() {
+          this.pulse += this.pulseSpeed;
+          this.radius = this.baseRadius + Math.sin(this.pulse) * 0.6;
+
+          // Natural drift
+          this.x += this.vx;
+          this.y += this.vy;
+
+          // Wrap edges smoothly
+          if (this.x < -20) this.x = width + 20;
+          if (this.x > width + 20) this.x = -20;
+          if (this.y < -20) this.y = height + 20;
+          if (this.y > height + 20) this.y = -20;
+
+          // Interactive mouse force
+          if (mouse.isActive) {
+            const dx = mouse.x - this.x;
+            const dy = mouse.y - this.y;
+            const dist = Math.hypot(dx, dy);
+
+            if (dist < mouse.radius && dist > 0) {
+              const force = (1 - dist / mouse.radius);
+              const angle = Math.atan2(dy, dx);
+              const pushMultiplier = mouse.isPressed ? -3.0 : 1.5;
+
+              this.x -= Math.cos(angle) * force * pushMultiplier;
+              this.y -= Math.sin(angle) * force * pushMultiplier;
+            }
+          }
+        }
+
+        draw() {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, Math.max(0.5, this.radius), 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(${this.color.r}, ${this.color.g}, ${this.color.b}, ${this.alpha})`;
+          ctx.shadowBlur = 10;
+          ctx.shadowColor = `rgba(${this.color.r}, ${this.color.g}, ${this.color.b}, 0.8)`;
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      function initParticles() {
+        particles.length = 0;
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          particles.push(new Particle());
+        }
+      }
+
+      function drawConnections() {
+        for (let i = 0; i < particles.length; i++) {
+          for (let j = i + 1; j < particles.length; j++) {
+            const p1 = particles[i];
+            const p2 = particles[j];
+            const dx = p1.x - p2.x;
+            const dy = p1.y - p2.y;
+            const dist = Math.hypot(dx, dy);
+
+            if (dist < MAX_DISTANCE) {
+              const alpha = (1 - dist / MAX_DISTANCE) * 0.25;
+              ctx.beginPath();
+              ctx.moveTo(p1.x, p1.y);
+              ctx.lineTo(p2.x, p2.y);
+              ctx.strokeStyle = `rgba(148, 163, 184, ${alpha})`;
+              ctx.lineWidth = 0.8;
+              ctx.stroke();
+            }
+          }
+
+          // Connect to mouse if nearby
+          if (mouse.isActive) {
+            const p = particles[i];
+            const dx = mouse.x - p.x;
+            const dy = mouse.y - p.y;
+            const dist = Math.hypot(dx, dy);
+
+            if (dist < mouse.radius) {
+              const alpha = (1 - dist / mouse.radius) * 0.45;
+              ctx.beginPath();
+              ctx.moveTo(p.x, p.y);
+              ctx.lineTo(mouse.x, mouse.y);
+              ctx.strokeStyle = `rgba(168, 85, 247, ${alpha})`;
+              ctx.lineWidth = 1.2;
+              ctx.stroke();
+            }
+          }
+        }
+      }
+
+      // Smooth mouse interpolation
+      function updateMouse() {
+        if (mouse.isActive) {
+          mouse.x += (mouse.targetX - mouse.x) * 0.15;
+          mouse.y += (mouse.targetY - mouse.y) * 0.15;
+        }
+      }
+
+      function render() {
+        if (isPaused) return;
+
+        ctx.clearRect(0, 0, width, height);
+
+        updateMouse();
+
+        // Draw mouse glow
+        if (mouse.isActive) {
+          const glowGradient = ctx.createRadialGradient(
+            mouse.x, mouse.y, 0,
+            mouse.x, mouse.y, mouse.radius * 0.8
+          );
+          glowGradient.addColorStop(0, 'rgba(168, 85, 247, 0.15)');
+          glowGradient.addColorStop(1, 'rgba(168, 85, 247, 0.0)');
+
+          ctx.fillStyle = glowGradient;
+          ctx.beginPath();
+          ctx.arc(mouse.x, mouse.y, mouse.radius * 0.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Draw and update particles
+        for (let i = 0; i < particles.length; i++) {
+          particles[i].update();
+          particles[i].draw();
+        }
+
+        drawConnections();
+
+        animationFrameId = requestAnimationFrame(render);
+      }
+
+      function startAnimation() {
+        if (!isPaused && animationFrameId === null) {
+          animationFrameId = requestAnimationFrame(render);
+        }
+      }
+
+      function stopAnimation() {
+        if (animationFrameId !== null) {
+          cancelAnimationFrame(animationFrameId);
+          animationFrameId = null;
+        }
+      }
+
+      // Native Bridge & Lifecycle Hooks
+      window.__webpaper_pause = function () {
+        isPaused = true;
+        stopAnimation();
+        console.log('[Webpaper] Rendering paused by system.');
+      };
+
+      window.__webpaper_resume = function () {
+        if (isPaused) {
+          isPaused = false;
+          startAnimation();
+          console.log('[Webpaper] Rendering resumed.');
+        }
+      };
+
+      window.addEventListener('webpaper-pause', () => window.__webpaper_pause());
+      window.addEventListener('webpaper-resume', () => window.__webpaper_resume());
+
+      // Standard document visibility observer
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          window.__webpaper_pause();
+        } else {
+          window.__webpaper_resume();
+        }
+      });
+
+      // Mouse & Pointer Events
+      window.addEventListener('mousemove', (e) => {
+        mouse.targetX = e.clientX;
+        mouse.targetY = e.clientY;
+        mouse.isActive = true;
+      });
+
+      window.addEventListener('mouseenter', (e) => {
+        mouse.targetX = e.clientX;
+        mouse.targetY = e.clientY;
+        mouse.x = e.clientX;
+        mouse.y = e.clientY;
+        mouse.isActive = true;
+      });
+
+      window.addEventListener('mouseleave', () => {
+        mouse.isActive = false;
+      });
+
+      window.addEventListener('mousedown', () => {
+        mouse.isPressed = true;
+      });
+
+      window.addEventListener('mouseup', () => {
+        mouse.isPressed = false;
+      });
+
+      // Window resize
+      window.addEventListener('resize', resize);
+
+      // Initialize
+      resize();
+      startAnimation();
+    })();
+  </script>
+</body>
+</html>

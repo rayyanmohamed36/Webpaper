@@ -1,0 +1,36 @@
+# Swift Package Manager & Build outputs
+.build/
+build/
+DerivedData/
+Packages/
+Package.pins
+
+# macOS & Xcode
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+*.xcuserdatad
+*.xcuserstate
+*.app
+*.dSYM
+*.dSYM.zip
+
+# macOS System Files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# IDEs and Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs & Environment
+*.log
+.env
+.env.local
